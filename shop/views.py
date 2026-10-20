@@ -2,6 +2,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.viewsets import ReadOnlyModelViewSet, ModelViewSet
 
+from shop.permissions import isAdminAuthenticated, IsStaff
 from shop.models import Category, Product, Article
 from shop.serializers import (CategoryDetailSerializer, CategoryListSerializer,ProductDetailSerializer,
                               ProductListSerializer, ArticleSerializer)
@@ -21,6 +22,7 @@ class AdminCategoryViewset(MultipleSerializerMixin, ModelViewSet):
     serializer_class = CategoryListSerializer
     detail_serializer_class = CategoryDetailSerializer
     queryset = Category.objects.all()
+    permission_classes = [IsAuthenticated, IsStaff]
 
 #----------------------------------------------------------------------
 class CategoryViewset(MultipleSerializerMixin, ReadOnlyModelViewSet):
