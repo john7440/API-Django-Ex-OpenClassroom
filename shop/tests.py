@@ -1,9 +1,11 @@
 from unittest import mock
 
+from django.contrib.auth import get_user_model
 from django.urls import reverse_lazy, reverse
+from rest_framework import status
 from rest_framework.test import APITestCase
 
-from shop.models import Category, Product
+from shop.models import Article, Category, Product
 from shop.mocks import mock_openfoodfact_success, ECOSCORE_GRADE
 
 
@@ -100,3 +102,52 @@ class TestProduct(ShopAPITestCase):
         response = self.client.delete(reverse('product-detail', kwargs={'pk': self.product.pk}))
         self.assertEqual(response.status_code, 405)
         self.product.refresh_from_db()
+
+
+class TestAdminCatalogPermissions(APITestCase):
+
+    admin_routes = ('admin-category-list', 'admin-article-list')
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.category = Category.objects.create(name='Inactive category', active=False)
+        product = Product.objects.create(name='Example product', category=cls.category)
+        cls.inactive_article = Article.objects.create(name='Inactive article', price=2, product=product)
+        cls.active_article = Article.objects.create(name='Active article', price=3, product=product, active=True)
+
+    def test_admin_lists_require_authentication(self):
+        for route in self.admin_routes:
+            with self.subTest(route=route):
+                response = self.client.get(reverse(route))
+
+                self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_admin_lists_reject_non_staff(self):
+        user = get_user_model().objects.create_user(username='catalog-reader')
+        self.client.force_authenticate(user)
+
+        for route in self.admin_routes:
+            with self.subTest(route=route):
+                response = self.client.get(reverse(route))
+
+                self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_staff_can_read_inactive_catalog_entries(self):
+        user = get_user_model().objects.create_user(username='catalog-staff', is_staff=True)
+        self.client.force_authenticate(user)
+
+        for route, expected_id in (
+            ('admin-category-list', self.category.pk),
+            ('admin-article-list', self.inactive_article.pk),
+        ):
+            with self.subTest(route=route):
+                response = self.client.get(reverse(route))
+
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+                self.assertIn(expected_id, [item['id'] for item in response.json()['results']])
+
+    def test_public_article_list_still_displays_only_active_articles(self):
+        response = self.client.get(reverse('article-list'))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual([item['id'] for item in response.json()['results']], [self.active_article.pk])
